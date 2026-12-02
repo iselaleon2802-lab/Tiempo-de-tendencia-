@@ -1,0 +1,223 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TIEMPO DE TENDENCIA</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f7f5f2;color:#292522}
+header{background:#292522;color:white;text-align:center;padding:22px 12px}
+header img{width:76px;height:76px;object-fit:contain;border-radius:50%;background:white}
+header h1{font-size:23px;letter-spacing:2px;margin:10px 0 5px}
+header p{margin:0;color:#e6d9ca;font-size:13px}
+main{max-width:1100px;margin:auto;padding:16px}
+.search{width:100%;padding:13px;border:1px solid #ddd;border-radius:10px;font-size:16px;margin-bottom:12px}
+.categories{display:flex;gap:8px;overflow-x:auto;padding:5px 0 14px}
+.categories button{border:0;border-radius:20px;padding:9px 15px;background:#e8e1d9;white-space:nowrap}
+.categories button.active{background:#292522;color:white}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.card{background:white;border-radius:12px;overflow:hidden;box-shadow:0 2px 9px #00000010;cursor:pointer}
+.card img{width:100%;height:170px;object-fit:contain;background:#fff}
+.card-info{padding:11px}
+.card h3{font-size:14px;margin:0 0 7px;min-height:32px}
+.price{font-weight:bold;color:#8b654b;font-size:16px}
+button{cursor:pointer}
+.add{width:100%;border:0;background:#292522;color:white;padding:10px;border-radius:8px;margin-top:9px}
+#detail,#cartPanel{display:none;background:white;border-radius:12px;padding:16px;margin-top:14px}
+#detail img{width:100%;max-height:300px;object-fit:contain}
+.back{border:0;background:#e8e1d9;padding:10px 14px;border-radius:8px;margin-bottom:12px}
+.detail-name{font-size:22px}
+.cart-button{position:fixed;right:16px;bottom:18px;background:#292522;color:white;border:0;border-radius:30px;padding:14px 19px;box-shadow:0 3px 12px #0004}
+.whatsapp{background:#168b49;color:white;border:0;border-radius:9px;padding:13px;width:100%;font-size:16px;margin-top:12px}
+#toast{position:fixed;bottom:78px;left:50%;transform:translateX(-50%);background:#292522;color:white;padding:12px 18px;border-radius:22px;display:none;z-index:5}
+.qty{display:flex;align-items:center;gap:12px;margin:10px 0}
+.qty button{border:0;background:#eee;border-radius:6px;padding:6px 12px}
+@media(min-width:700px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.card img{height:210px}}
+</style>
+</head>
+<body>
+<header>
+<img src="https://drive.google.com/thumbnail?id=1IwTs7hBEzGnPfE3MLt4yU1eDEiC-R1pc&sz=w300" alt="Logo Tiempo de Tendencia">
+<h1>TIEMPO DE TENDENCIA</h1>
+<p>Encuentra tu estilo, encuentra tu tendencia</p>
+</header>
+
+<main>
+<input class="search" id="search" placeholder="Buscar productos..." oninput="renderProducts()">
+<div class="categories" id="categories"></div>
+<p id="status">Cargando nuestros productos...</p>
+<section class="grid" id="products"></section>
+
+<section id="detail">
+<button class="back" onclick="closeDetail()">← Volver al catálogo</button>
+<img id="detailImage" alt="">
+<h2 class="detail-name" id="detailName"></h2>
+<p class="price" id="detailPrice"></p>
+<p id="detailDescription"></p>
+<button class="add" id="detailAdd">Agregar al carrito</button>
+</section>
+
+<section id="cartPanel">
+<button class="back" onclick="closeCart()">← Seguir comprando</button>
+<h2>Mi carrito</h2>
+<div id="cartItems"></div>
+<h3 id="cartTotal"></h3>
+<button class="whatsapp" onclick="sendOrder()">Enviar pedido por WhatsApp</button>
+</section>
+</main>
+
+<button class="cart-button" onclick="openCart()">🛒 Carrito (<span id="cartCount">0</span>)</button>
+<div id="toast">¡Producto agregado al carrito!</div>
+
+<script>
+const API_URL="https://script.google.com/macros/s/AKfycbyaL40qaRjJe93dhBn5pHO8ctj8v_897-TH-HdPRQJiIb8SXBqhSqLr6kJk7T54AZqR/exec";
+let products=[];
+let whatsappNumber="51923889507";
+let selectedCategory="Todos";
+let cart=JSON.parse(localStorage.getItem("tt_cart")||"[]");
+
+function loadCatalog(){
+  window.tiendaCatalogCallback=function(data){
+    products=Array.isArray(data.products)?data.products:[];
+    whatsappNumber=data.whatsapp||whatsappNumber;
+    document.getElementById("status").textContent=products.length
+      ? "Tenemos "+products.length+" productos para ti"
+      : "No se encontraron productos.";
+    renderCategories();
+    renderProducts();
+  };
+  const script=document.createElement("script");
+  script.src=API_URL+"?action=catalog&callback=tiendaCatalogCallback";
+  script.onerror=function(){
+    document.getElementById("status").textContent="No se pudo cargar el catálogo. Intenta actualizar la página.";
+  };
+  document.body.appendChild(script);
+}
+
+function money(value){
+  return "S/ "+(Number(value)||0).toFixed(2);
+}
+function renderCategories(){
+  const names=["Todos",...new Set(products.map(p=>p.category||p.brand||"Otros"))];
+  document.getElementById("categories").innerHTML=names.map(name=>
+    `<button class="${name===selectedCategory?'active':''}" onclick="chooseCategory(${JSON.stringify(name).replace(/"/g,'&quot;')})">${name}</button>`
+  ).join("");
+}
+function chooseCategory(name){
+  selectedCategory=name;
+  renderCategories();
+  renderProducts();
+}
+function renderProducts(){
+  const term=document.getElementById("search").value.toLowerCase();
+  const filtered=products.filter(p=>{
+    const matchesCategory=selectedCategory==="Todos"||
+      (p.category||p.brand||"Otros")===selectedCategory;
+    const matchesText=(p.name+" "+p.brand+" "+p.description).toLowerCase().includes(term);
+    return matchesCategory&&matchesText;
+  });
+  document.getElementById("products").innerHTML=filtered.map((p)=>{
+    const index=products.indexOf(p);
+    return `<article class="card">
+      <div onclick="showDetail(${index})">
+        <img src="${safe(p.image||p.photo||"")}" alt="${safe(p.name)}" onerror="this.style.visibility='hidden'">
+        <div class="card-info">
+          <h3>${safe(p.name)}</h3>
+          <div class="price">${money(p.price)}</div>
+        </div>
+      </div>
+      <div class="card-info" style="padding-top:0">
+        <button class="add" onclick="addToCart(${index})">Agregar al carrito</button>
+      </div>
+    </article>`;
+  }).join("");
+}
+function safe(value){
+  return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function showDetail(index){
+  const p=products[index];
+  document.getElementById("products").style.display="none";
+  document.getElementById("categories").style.display="none";
+  document.getElementById("search").style.display="none";
+  document.getElementById("status").style.display="none";
+  document.getElementById("cartPanel").style.display="none";
+  document.getElementById("detail").style.display="block";
+  document.getElementById("detailImage").src=p.image||p.photo||"";
+  document.getElementById("detailName").textContent=p.name||"";
+  document.getElementById("detailPrice").textContent=money(p.price);
+  document.getElementById("detailDescription").textContent=p.description||"";
+  document.getElementById("detailAdd").onclick=()=>addToCart(index);
+}
+function closeDetail(){
+  document.getElementById("detail").style.display="none";
+  document.getElementById("products").style.display="grid";
+  document.getElementById("categories").style.display="flex";
+  document.getElementById("search").style.display="block";
+  document.getElementById("status").style.display="block";
+}
+function addToCart(index){
+  const p=products[index];
+  const found=cart.find(item=>item.id===p.id);
+  if(found)found.qty++;
+  else cart.push({id:p.id,name:p.name,price:Number(p.price)||0,qty:1});
+  saveCart();
+  const toast=document.getElementById("toast");
+  toast.style.display="block";
+  setTimeout(()=>toast.style.display="none",1800);
+}
+function saveCart(){
+  localStorage.setItem("tt_cart",JSON.stringify(cart));
+  document.getElementById("cartCount").textContent=cart.reduce((sum,p)=>sum+p.qty,0);
+}
+function openCart(){
+  document.getElementById("detail").style.display="none";
+  document.getElementById("products").style.display="none";
+  document.getElementById("categories").style.display="none";
+  document.getElementById("search").style.display="none";
+  document.getElementById("status").style.display="none";
+  document.getElementById("cartPanel").style.display="block";
+  renderCart();
+}
+function closeCart(){
+  document.getElementById("cartPanel").style.display="none";
+  document.getElementById("products").style.display="grid";
+  document.getElementById("categories").style.display="flex";
+  document.getElementById("search").style.display="block";
+  document.getElementById("status").style.display="block";
+}
+function changeQty(index,amount){
+  cart[index].qty+=amount;
+  if(cart[index].qty<=0)cart.splice(index,1);
+  saveCart();
+  renderCart();
+}
+function renderCart(){
+  document.getElementById("cartItems").innerHTML=cart.length?cart.map((p,i)=>
+    `<div style="border-bottom:1px solid #eee;padding:10px 0">
+      <strong>${safe(p.name)}</strong><br>${money(p.price)}
+      <div class="qty">
+        <button onclick="changeQty(${i},-1)">−</button>
+        ${p.qty}
+        <button onclick="changeQty(${i},1)">+</button>
+        <span>${money(p.price*p.qty)}</span>
+      </div>
+    </div>`).join(""):"Tu carrito está vacío.";
+  const total=cart.reduce((sum,p)=>sum+p.price*p.qty,0);
+  document.getElementById("cartTotal").textContent="Total: "+money(total);
+}
+function sendOrder(){
+  if(!cart.length){alert("Tu carrito está vacío.");return;}
+  let message="¡Hola! Quiero realizar este pedido:%0A%0A";
+  cart.forEach(p=>message+=`• ${p.name} x ${p.qty} - ${money(p.price*p.qty)}%0A`);
+  const total=cart.reduce((sum,p)=>sum+p.price*p.qty,0);
+  message+=`%0ATotal: ${money(total)}`;
+  window.open("https://wa.me/"+whatsappNumber+"?text="+message,"_blank");
+}
+saveCart();
+loadCatalog();
+</script>
+</body>
+</html>
